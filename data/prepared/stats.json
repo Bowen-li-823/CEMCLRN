@@ -1,0 +1,40 @@
+{
+  "classes": [
+    "glass",
+    "metal",
+    "organic",
+    "paper",
+    "plastic",
+    "residual"
+  ],
+  "total": 4752,
+  "per_split": {
+    "train": {
+      "paper": 673,
+      "organic": 593,
+      "glass": 294,
+      "metal": 554,
+      "residual": 569,
+      "plastic": 645
+    },
+    "val": {
+      "paper": 144,
+      "organic": 127,
+      "glass": 63,
+      "metal": 118,
+      "residual": 122,
+      "plastic": 138
+    },
+    "test": {
+      "paper": 144,
+      "organic": 127,
+      "glass": 63,
+      "metal": 118,
+      "residual": 122,
+      "plastic": 138
+    }
+  },
+  "per_source": {
+    "realwaste": 4752
+  }
+}
