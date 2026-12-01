@@ -1,0 +1,26 @@
+== Step 1/2: preparing dataset
+
+Wrote 26 images to C:\Users\User\OneDrive\Desktop\waste-classifier\data\prepared
+class        train     val    test
+glass            2       1       1
+metal            5       1       1
+organic          3       1       1
+paper            3       1       1
+plastic          2       0       0
+residual         1       1       1
+sources: {'field': 26}
+== Step 2/2: training
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "C:\Users\User\OneDrive\Desktop\waste-classifier\cloud\training\retrain.py", line 48, in <module>
+    main()
+    ~~~~^^
+  File "C:\Users\User\OneDrive\Desktop\waste-classifier\cloud\training\retrain.py", line 42, in main
+    train.main(["--data", str(out), "--kinds", *args.kinds, "--epochs", str(args.epochs),
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                "--ft-epochs", str(args.ft_epochs), "--register-local"])
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\User\OneDrive\Desktop\waste-classifier\cloud\training\train.py", line 301, in main
+    import tensorflow as tf
+ModuleNotFoundError: No module named 'tensorflow'
