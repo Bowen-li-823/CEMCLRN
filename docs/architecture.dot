@@ -1,0 +1,37 @@
+// Render: dot -Tpdf docs/architecture.dot -o report/figures/architecture.pdf
+//         dot -Tpng -Gdpi=200 docs/architecture.dot -o docs/architecture.png
+digraph G {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=11, nodesep=0.35, ranksep=0.55, compound=true, pad=0.2];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, fillcolor="#ffffff", color="#607d8b"];
+  edge  [fontname="Helvetica", fontsize=8.5, color="#455a64"];
+
+  subgraph cluster_mobile {
+    label="Tier 1 · Mobile (phone browser, TensorFlow.js)"; style="rounded,filled"; fillcolor="#e8f5e9"; color="#2e7d32";
+    cam   [label="Camera\n(getUserMedia)"];
+    infer [label="MobileNetV2-α0.5\nreal-time inference\n(WebGL backend)", fillcolor="#c8e6c9"];
+    ui    [label="UI: class + bin\n+ user correction"];
+    queue [label="Offline queue\n(IndexedDB)"];
+    cache [label="Model cache\n(IndexedDB)"];
+    cam -> infer -> ui -> queue;
+    cache -> infer [style=dashed];
+  }
+
+  subgraph cluster_cloud {
+    label="Tier 2 · Cloud / edge server (FastAPI, TensorFlow/Keras)"; style="rounded,filled"; fillcolor="#e3f2fd"; color="#1565c0";
+    api    [label="REST API\n/api/detections · /api/classify\n/api/stats · /api/models"];
+    store  [label="SQLite DB +\nimage store", shape=cylinder];
+    srv    [label="Server model\nEfficientNetV2-S\n(2nd opinion)", fillcolor="#bbdefb"];
+    dash   [label="Dashboard &\nlabeling UI"];
+    train  [label="Training pipeline\nprepare_dataset → train\n→ evaluate → export TF.js", fillcolor="#bbdefb"];
+    reg    [label="Model registry\n(versioned, rollback)", shape=folder];
+    api -> store; api -> srv [label="conf < 0.6"]; store -> dash;
+    store -> train [label="verified labels"]; train -> reg; reg -> srv [style=dashed];
+  }
+
+  seed [label="Public seed data\n(RealWaste, UCI)", shape=note, fillcolor="#fff8e1"];
+  seed -> train;
+
+  queue -> api [label="HTTPS multipart\n(image + prediction)", color="#2e7d32", penwidth=1.4];
+  api -> ui    [label="cloud label", style=dashed];
+  reg -> cache [label="new mobile model\n(model.json + shards)", color="#1565c0", penwidth=1.4, constraint=false];
+}

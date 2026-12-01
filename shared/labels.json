@@ -1,0 +1,38 @@
+{
+  "_comment": "Single source of truth for classes and segregation bins. Class order is alphabetical and MUST match the model output order (train.py writes the same list into each model's metadata.json).",
+  "classes": ["glass", "metal", "organic", "paper", "plastic", "residual"],
+  "display": {
+    "glass": "Glass",
+    "metal": "Metal",
+    "organic": "Organic",
+    "paper": "Paper / Cardboard",
+    "plastic": "Plastic",
+    "residual": "Residual (non-recyclable)"
+  },
+  "class_to_bin": {
+    "glass": "recyclable",
+    "metal": "recyclable",
+    "organic": "compostable",
+    "paper": "recyclable",
+    "plastic": "recyclable",
+    "residual": "residual"
+  },
+  "bins": {
+    "compostable": {
+      "name": "Compostable / Biodegradable",
+      "color": "#2e7d32",
+      "tip": "Food scraps, peels, leaves. Put in the GREEN bin for composting."
+    },
+    "recyclable": {
+      "name": "Recyclable",
+      "color": "#1565c0",
+      "tip": "Rinse and dry first. Put in the BLUE bin for the Materials Recovery Facility."
+    },
+    "residual": {
+      "name": "Residual",
+      "color": "#424242",
+      "tip": "Cannot be composted or recycled (e.g. soiled wrappers, sachets). Put in the BLACK bin."
+    }
+  },
+  "low_confidence_threshold": 0.6
+}

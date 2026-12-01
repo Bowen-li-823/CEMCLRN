@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WasteWise · Label images</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>🏷️ Label field images <span class="muted">(human-verified labels feed retraining)</span></h1>
+  <nav>
+    <label>Admin token <input id="token" type="password" placeholder="X-Admin-Token"></label>
+    <select id="status">
+      <option value="unlabeled" selected>Unlabeled</option>
+      <option value="labeled">Labeled</option>
+      <option value="all">All</option>
+    </select>
+    <a href="/dashboard">← Dashboard</a>
+  </nav>
+</header>
+<main>
+  <p class="muted" id="hint">Click the correct class for each image. Pre-selected guess = cloud label if available, else phone label.</p>
+  <div id="grid" class="label-grid"></div>
+  <div class="row"><button id="more" class="secondary">Load more</button></div>
+</main>
+<script src="/static/common.js"></script>
+<script>
+const grid = document.getElementById("grid");
+let offset = 0;
+
+function card(d) {
+  const guess = d.server_label || d.predicted_label;
+  const el = document.createElement("div");
+  el.className = "card label-card thumb" + (d.user_label ? " done" : "");
+  el.innerHTML = `
+    <img src="${d.image_url}" loading="lazy" alt="">
+    <div class="meta">phone: <b>${esc(d.predicted_label)}</b> ${pct(d.confidence)}
+      ${d.server_label ? ` · cloud: <b>${esc(d.server_label)}</b> ${pct(d.server_confidence)}` : ""}
+      ${d.user_label ? `<br>✔ labeled <b>${esc(d.user_label)}</b> by ${esc(d.labeled_by)}` : ""}</div>
+    <div class="btns">${CONFIG.classes.map((c) =>
+      `<button class="${c === (d.user_label || guess) ? "" : "secondary"}" data-c="${c}">${esc(CONFIG.display[c] || c)}</button>`).join("")}</div>`;
+  el.querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => {
+    try {
+      const upd = await api(`/api/detections/${d.id}`, { method: "PATCH", json: { user_label: b.dataset.c, labeled_by: "admin" } });
+      el.replaceWith(card(upd));
+    } catch (e) { alert(e.message + (e.message.startsWith("401") ? " — enter the admin token at the top." : "")); }
+  }));
+  return el;
+}
+
+async function load(reset) {
+  await loadConfig();
+  if (reset) { grid.innerHTML = ""; offset = 0; }
+  const status = document.getElementById("status").value;
+  const list = await api(`/api/detections?status=${status}&limit=40&offset=${offset}`);
+  offset += list.length;
+  list.forEach((d) => grid.appendChild(card(d)));
+  if (!grid.children.length) grid.innerHTML = `<p class="muted">Nothing here.</p>`;
+}
+initTokenInput(document.getElementById("token"));
+document.getElementById("status").addEventListener("change", () => load(true));
+document.getElementById("more").addEventListener("click", () => load(false));
+load(true);
+</script>
+</body>
+</html>

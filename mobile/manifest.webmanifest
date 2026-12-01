@@ -1,0 +1,11 @@
+{
+  "name": "WasteWise – Waste Scanner",
+  "short_name": "WasteWise",
+  "description": "Point your camera at waste to see which bin it goes in.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1512",
+  "theme_color": "#1b5e20",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

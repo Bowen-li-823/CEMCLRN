@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b5e20">
+  <title>WasteWise · Scan waste</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="config.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">♻️ WasteWise</div>
+    <div class="status">
+      <span id="netDot" class="dot" title="network"></span>
+      <span id="modelInfo">no model</span>
+      <span id="queueInfo" class="badge hidden" title="captures waiting to upload">0</span>
+      <button id="settingsBtn" class="icon" aria-label="Settings">⚙️</button>
+    </div>
+  </header>
+
+  <section class="camera">
+    <video id="video" playsinline muted autoplay></video>
+    <div id="placeholder" class="placeholder">
+      <p>Point your camera at a piece of waste.</p>
+      <button id="startBtn" class="primary">Start camera</button>
+      <label class="link">or <input id="fileInput" type="file" accept="image/*" capture="environment" hidden><u>pick a photo</u></label>
+    </div>
+    <div id="live" class="live hidden">
+      <div id="liveLabel" class="live-label">…</div>
+      <div id="liveBin" class="live-bin"></div>
+      <div id="bars" class="bars"></div>
+    </div>
+    <div id="perf" class="perf"></div>
+  </section>
+
+  <section class="controls">
+    <button id="flipBtn" class="secondary" disabled>🔄</button>
+    <button id="captureBtn" class="capture" disabled aria-label="Capture">●</button>
+    <label class="secondary filebtn">🖼️<input id="fileInput2" type="file" accept="image/*" hidden></label>
+  </section>
+
+  <section id="result" class="sheet hidden">
+    <div class="sheet-head">
+      <img id="resImg" alt="captured">
+      <div>
+        <div id="resLabel" class="res-label"></div>
+        <div id="resConf" class="muted"></div>
+        <div id="resBin" class="res-bin"></div>
+      </div>
+      <button id="closeRes" class="icon" aria-label="Close">✕</button>
+    </div>
+    <p id="resTip" class="tip"></p>
+    <p id="resCloud" class="cloud muted"></p>
+    <p class="muted small">Is this right? Your answer helps retrain the model.</p>
+    <div class="chips">
+      <button id="confirmBtn" class="primary">✓ Correct</button>
+      <span id="chips"></span>
+    </div>
+    <p id="resSync" class="muted small"></p>
+  </section>
+
+  <section class="history">
+    <h3>Recent scans</h3>
+    <ul id="history"></ul>
+  </section>
+
+  <dialog id="settings">
+    <form method="dialog">
+      <h3>Settings</h3>
+      <label>Cloud server URL
+        <input id="apiInput" type="url" placeholder="https://your-server.example.com">
+      </label>
+      <p class="muted small">Leave empty if this page is served by the cloud server itself (…/app/).</p>
+      <p class="muted small" id="deviceInfo"></p>
+      <menu>
+        <button id="updateModelBtn" type="button" class="secondary">Check for model update</button>
+        <button id="saveSettings" value="save" class="primary">Save</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

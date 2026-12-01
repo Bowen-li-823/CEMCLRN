@@ -1,0 +1,44 @@
+# --- Data & models (large / binary: never commit) ---
+data/
+datasets/
+dataset/
+cloud/data/
+*.zip
+*.keras
+*.h5
+*.tflite
+*.pb
+saved_model/
+artifacts/
+model-shard*
+group1-shard*
+*.bin
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+*.egg-info/
+.pytest_cache/
+
+# --- Node / misc ---
+node_modules/
+.DS_Store
+Thumbs.db
+.env
+.vscode/
+.idea/
+
+# --- LaTeX build files ---
+report/*.aux
+report/*.log
+report/*.out
+report/*.bbl
+report/*.blg
+report/*.fls
+report/*.fdb_latexmk
+report/*.synctex.gz
+report/main.pdf

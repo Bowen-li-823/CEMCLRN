@@ -1,0 +1,310 @@
+%% CEMCLRN End-of-Term Project Report -- ACM conference format (acmart, sigconf).
+%% Compile on Overleaf (acmart is pre-installed): upload this folder, set main.tex as the main file.
+%% Everything in red \TBD{...} must be replaced with your real numbers / names before submitting.
+\documentclass[sigconf,nonacm]{acmart}
+
+\usepackage{booktabs}
+\usepackage{tabularx}
+\newcommand{\TBD}[1]{\textcolor{red}{[TBD: #1]}}
+
+\settopmatter{printacmref=false}
+\setcopyright{none}
+
+\begin{document}
+
+\title{WasteWise: A Mobile--Cloud System for Automated Waste Detection and Classification}
+
+\author{\TBD{Member 1 Name}}
+\affiliation{\institution{De La Salle University}\city{Manila}\country{Philippines}}
+\email{\TBD{email}}
+\author{\TBD{Member 2 Name}}
+\affiliation{\institution{De La Salle University}\city{Manila}\country{Philippines}}
+\email{\TBD{email}}
+\author{\TBD{Member 3 Name}}
+\affiliation{\institution{De La Salle University}\city{Manila}\country{Philippines}}
+\email{\TBD{email}}
+\author{\TBD{Member 4 Name}}
+\affiliation{\institution{De La Salle University}\city{Manila}\country{Philippines}}
+\email{\TBD{email}}
+\renewcommand{\shortauthors}{\TBD{Surname} et al.}
+
+\begin{abstract}
+Improper segregation at the source is one of the main reasons recyclable and compostable
+material ends up in landfills. We present \emph{WasteWise}, an end-to-end, two-tier machine
+learning system that turns any smartphone into a waste scanner. Tier~1 runs a lightweight
+MobileNetV2 classifier entirely in the phone's browser with TensorFlow.js, recognising six waste
+types (glass, metal, organic, paper, plastic, residual) in real time and mapping each to the
+segregation bin required under Philippine law (compostable, recyclable, residual). Tier~2 is a
+FastAPI server that ingests captured images and predictions, stores and visualises waste trends,
+gives a second opinion on uncertain predictions with a larger EfficientNetV2-S model, and
+periodically retrains both models on public data plus human-verified field images. New model
+versions are stored in a versioned registry and pushed back to phones automatically. On the
+held-out test set the mobile model reaches \TBD{XX.X}\% accuracy at \TBD{XX}~ms per frame
+on a mid-range phone, while the cloud model reaches \TBD{XX.X}\%.
+\end{abstract}
+
+\keywords{waste classification, mobile machine learning, TensorFlow.js, MLOps, edge--cloud systems}
+
+\maketitle
+
+%% ------------------------------------------------------------------------------------------
+\section{Introduction}
+Republic Act 9003, the Ecological Solid Waste Management Act of 2000~\cite{ra9003}, requires waste
+to be segregated at the source into compostable, recyclable, residual and special waste.
+In practice, many people are unsure which bin an item belongs to, and the people who run
+Materials Recovery Facilities have little data on what is actually being thrown away.
+\TBD{Add 1--2 sentences of local context, e.g. campus or barangay waste figures, with a citation.}
+
+\textbf{Problem statement.} \emph{Given a photo of a single waste item taken with an ordinary
+smartphone, identify its material type and the correct segregation bin in real time, even when
+offline, and collect the resulting data centrally so waste trends can be monitored and the model
+can keep improving.}
+
+The project brief puts the emphasis on systems integration rather than state-of-the-art accuracy.
+Our contributions are therefore system-level:
+(1) a zero-install mobile tier that runs inference on the device and works offline;
+(2) a cloud tier for ingestion, monitoring and human labelling;
+(3) a closed retraining loop with a versioned model registry, so a model trained on phone data
+reaches phones without an app update; and
+(4) a \emph{hybrid inference} policy that sends only low-confidence predictions to a larger
+cloud model.
+
+%% ------------------------------------------------------------------------------------------
+\section{Related Work}
+TrashNet~\cite{yang2016trashnet} popularised image-based recyclability classification with six
+classes but has no organic class and uses studio-like backgrounds. RealWaste~\cite{single2023realwaste,realwaste_uci}
+contains 4{,}752 images in nine material classes, photographed at a real landfill
+reception site. Its authors report that deep models exceed 85\% accuracy, with the best
+reaching 89.19\%. MobileNetV2~\cite{sandler2018mobilenetv2} introduced inverted residual
+blocks designed for mobile inference. EfficientNetV2~\cite{tan2021efficientnetv2} improves the
+accuracy--compute trade-off for larger models. TensorFlow.js~\cite{smilkov2019tfjs}
+runs such models in the browser on WebGL. Most prior work stops at an offline accuracy number.
+We focus on the surrounding system: data collection, monitoring and continuous redeployment.
+
+%% ------------------------------------------------------------------------------------------
+\section{System Architecture}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/architecture.pdf}
+  \caption{WasteWise architecture. Green: mobile tier (Tier~1). Blue: cloud tier (Tier~2).
+  Solid thick arrows are the two cross-tier data flows: captured images and predictions going up,
+  and new model versions coming down.}
+  \Description{Block diagram of the two tiers and the data flows between them.}
+  \label{fig:arch}
+\end{figure*}
+
+Figure~\ref{fig:arch} shows the system. A typical data flow is:
+\begin{enumerate}
+  \item On launch, the phone asks the registry for the active mobile model
+        (\texttt{GET /api/models/mobile/latest}). If the version has changed, it downloads it
+        and caches it in IndexedDB. Otherwise it loads the cached copy, which also works offline.
+  \item Camera frames are classified on the device every 250~ms. Predictions are averaged over
+        the last five frames so the label does not flicker.
+  \item When the user captures an item, the app shows the class, the bin and a disposal tip, and
+        puts the image and its prediction in a persistent upload queue.
+  \item The queue is uploaded with \texttt{POST /api/detections}. If the phone's confidence is
+        below $\tau=0.6$, the server classifies the image again with the larger model and returns
+        its label as a second opinion.
+  \item The user can confirm or correct the label on the phone, or an administrator can do so in
+        the web labelling tool. Verified labels become new training data.
+  \item A retraining job merges the public seed data with the verified field images, trains and
+        evaluates both models, and registers them as new versions. Phones receive the new mobile
+        model at their next launch (step~1).
+\end{enumerate}
+
+%% ------------------------------------------------------------------------------------------
+\section{Implementation}
+\subsection{Tier 1: Mobile (TensorFlow.js in the browser)}
+The mobile tier is a Progressive Web App (plain HTML/JavaScript) served over HTTPS. It uses
+\texttt{getUserMedia} for the rear camera and TensorFlow.js~4.22 with the WebGL backend for
+inference. The model is a TF.js \emph{graph model} with float16-quantised weights. It takes raw
+RGB pixels resized to $224\times224$; input normalisation is built into the model, so the phone,
+the server and the training code all use the same preprocessing.
+A service worker caches the app shell, and the model is cached in IndexedDB, so the app starts and
+classifies with no connection. Captures are stored in an IndexedDB queue and synced every 15~s
+and whenever the browser reports that it is back online.
+Each capture gets a client-generated UUID, which makes uploads \emph{idempotent}: if a
+retry follows an upload that actually succeeded, the server recognises the ID and does not store
+a duplicate. If no camera is available (e.g.\ over plain HTTP), the user can pick a photo from the
+gallery instead. The app measures on-device inference latency and reports it with every upload.
+
+\subsection{Tier 2: Cloud server (FastAPI + SQLite)}
+The server is a FastAPI~\cite{fastapi} application (Table~\ref{tab:api}). It is packaged as a
+Docker image and runs on any Linux host or cloud VM. Detections are stored in SQLite (WAL mode)
+together with the phone prediction, the optional server prediction and the human label.
+Images are downscaled to at most 512~px before storage. The dashboard (Chart.js) shows
+detections per day and per class, the bin distribution, on-device latency (mean and p95),
+the low-confidence rate, phone--cloud agreement, and \emph{field accuracy}: the accuracy of each
+model on images whose label a human has verified. The model registry stores every trained model
+as an immutable numbered version together with its metrics and metadata. Activating a version
+deploys it, and activating an older version rolls back. Model uploads require an admin token,
+and uploaded zips are checked for path-traversal entries.
+
+\begin{table}[t]
+  \caption{Main REST endpoints of the cloud tier.}
+  \label{tab:api}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}lX@{}}
+    \toprule
+    Endpoint & Purpose \\
+    \midrule
+    \texttt{POST /api/detections} & ingest image + phone prediction (idempotent) \\
+    \texttt{PATCH /api/detections/\{id\}} & human label (phone or admin) \\
+    \texttt{POST /api/classify} & cloud model second opinion \\
+    \texttt{GET /api/stats} & aggregated trends and quality metrics \\
+    \texttt{GET /api/models/\{kind\}/latest} & active model for phones / server \\
+    \texttt{POST /api/models/\{kind\}} & upload new version (admin) \\
+    \texttt{POST /api/retrain} & run the retraining job (admin) \\
+    \texttt{GET /api/export/dataset} & verified images for off-server training \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Data and training pipeline}
+\textbf{Data.} We seed the system with RealWaste~\cite{realwaste_uci} (CC BY 4.0), whose nine
+classes we map onto our six (Table~\ref{tab:data}). Cardboard is merged into paper, food organics
+and vegetation into organic, and miscellaneous and textile trash into residual.
+Field images labelled through the app are added with a \texttt{field} source tag, so accuracy can
+be reported separately for public and field data. The merged set is split 70/15/15 per class
+with a fixed random seed.
+
+\begin{table}[t]
+  \caption{Dataset after mapping RealWaste classes to our six classes. Field counts are added once collected.}
+  \label{tab:data}
+  \small
+  \begin{tabular}{@{}llrr@{}}
+    \toprule
+    Class & RealWaste source classes & Seed imgs & Field imgs \\
+    \midrule
+    glass    & Glass                          & 420 & \TBD{n} \\
+    metal    & Metal                          & 790 & \TBD{n} \\
+    organic  & Food Organics, Vegetation      & 847 & \TBD{n} \\
+    paper    & Paper, Cardboard               & 961 & \TBD{n} \\
+    plastic  & Plastic                        & 921 & \TBD{n} \\
+    residual & Misc.\ Trash, Textile Trash    & 813 & \TBD{n} \\
+    \midrule
+    total    &                                & 4{,}752 & \TBD{n} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Models.} Both models use ImageNet transfer learning in TensorFlow/Keras. The \emph{mobile}
+model is MobileNetV2 with width multiplier $\alpha=0.5$~\cite{sandler2018mobilenetv2}. The
+\emph{server} model is EfficientNetV2-S~\cite{tan2021efficientnetv2}. Each model gets a new
+head (global average pooling, dropout, softmax) that is first trained on a frozen backbone
+(Adam, learning rate $10^{-3}$). The top 30\% of backbone layers are then fine-tuned with a
+learning rate of $10^{-5}$, with BatchNorm layers kept frozen. Training uses random flip,
+rotation, zoom and contrast augmentation, class weights to correct imbalance, and early stopping
+on validation accuracy. Training runs on a free Google Colab T4 GPU or on the server itself.
+The mobile model is exported as SavedModel $\rightarrow$ TF.js graph model (float16).
+
+%% ------------------------------------------------------------------------------------------
+\section{Design Decisions}
+Table~\ref{tab:decisions} summarises our main choices and the reasons for them.
+
+\begin{table}[t]
+  \caption{Key design decisions and justification.}
+  \label{tab:decisions}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}p{2.1cm}X@{}}
+    \toprule
+    Decision & Justification \\
+    \midrule
+    Browser PWA instead of a native app & Runs on Android and iOS with nothing to install, so anyone
+      can try it from a link during the demo. One codebase. WebGL gives GPU acceleration. \\
+    On-device inference & Instant feedback, works without signal, and no image needs to be sent
+      just to get a label, which saves data costs and protects privacy. \\
+    Upload only on capture & Continuous streaming would waste bandwidth. Captured images are the
+      ones most likely to be useful and verifiable training data. \\
+    Hybrid inference ($\tau=0.6$) & The large model runs only for uncertain cases, which keeps
+      server cost low while improving the hardest predictions. \\
+    Two model sizes & MobileNetV2-$\alpha$0.5 fits phone memory and latency limits.
+      EfficientNetV2-S is more accurate where compute is cheap. \\
+    SQLite + files & No database server to run, and enough for class-scale traffic. The storage
+      layer is isolated, so it could be swapped for PostgreSQL and object storage. \\
+    Versioned registry & Reproducibility, A/B comparison and one-click rollback when a new model
+      performs worse in the field. \\
+    Idempotent uploads + offline queue & Mobile networks drop. No capture is lost or
+      double-counted. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+%% ------------------------------------------------------------------------------------------
+\section{Evaluation}
+\textbf{Method.} We report (i) offline metrics on the held-out test split: accuracy, macro F1 and
+the confusion matrix; (ii) model size and single-image latency on the training machine;
+(iii) on-device latency measured by the app on \TBD{phone models}; (iv) end-to-end upload time;
+and (v) field accuracy on \TBD{N} images captured by the team around \TBD{location} and
+verified by hand.
+
+\begin{table}[t]
+  \caption{Model comparison (test split).}
+  \label{tab:results}
+  \small
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    Metric & Mobile (MNv2-$\alpha$0.5) & Server (EffNetV2-S) \\
+    \midrule
+    Parameters           & \TBD{} & \TBD{} \\
+    Size on disk (MB)    & \TBD{} & \TBD{} \\
+    Test accuracy (\%)   & \TBD{} & \TBD{} \\
+    Macro F1             & \TBD{} & \TBD{} \\
+    Latency, server (ms) & \TBD{} & \TBD{} \\
+    Latency, phone (ms)  & \TBD{} & n/a \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \fbox{\parbox[c][3.5cm][c]{0.9\columnwidth}{\centering\TBD{insert confusion\_matrix.png of the mobile model}}}
+  % \includegraphics[width=0.9\columnwidth]{figures/confusion_matrix_mobile.png}
+  \caption{Confusion matrix of the mobile model on the test split.}
+  \Description{Confusion matrix.}
+  \label{fig:cm}
+\end{figure}
+
+\textbf{Results.} Table~\ref{tab:results} and Figure~\ref{fig:cm} summarise model quality.
+\TBD{Describe: which classes get confused (e.g.\ plastic vs.\ residual wrappers), the accuracy gap
+between the two models, and whether the mobile latency is low enough for real time.}
+
+\textbf{Retraining loop.} \TBD{Compare mobile model v1 (seed data only) with v2 (seed + field
+images) on the \emph{field} test images, using the per-source accuracy printed by
+\texttt{train.py}. This shows the value of the feedback loop.}
+
+\textbf{System.} \TBD{Report mean / p95 on-device latency and phone--cloud agreement from the
+dashboard, the upload time per capture, and the result of the offline test: capture in airplane
+mode, reconnect, and check that all captures arrive exactly once.}
+
+%% ------------------------------------------------------------------------------------------
+\section{Challenges and Limitations}
+\emph{Domain shift:} RealWaste images come from a landfill reception site, while our users
+photograph single items on desks and floors, so field accuracy is expected to be lower than test
+accuracy. This is the main reason for collecting field data.
+\emph{Framework conversion:} Keras~3 models do not always convert directly to TF.js. We export
+an explicit SavedModel signature and convert it to a graph model.
+\emph{HTTPS requirement:} browsers allow camera access only on secure origins, so the demo server
+is exposed through an HTTPS tunnel.
+\emph{Label quality:} phone users can mislabel items. Admin review and pseudo-labelling with a
+confidence threshold reduce this risk but do not eliminate it.
+\emph{Scope:} one item per photo (classification rather than detection), and no class for
+special/hazardous waste such as batteries.
+\TBD{Add the problems you actually ran into.}
+
+\section{Conclusion and Future Work}
+WasteWise shows a complete mobile--cloud ML loop: on-device inference, data collection, cloud
+monitoring and labelling, retraining, and automatic redeployment. Future work includes
+multi-object detection for mixed bins, a special-waste class, deployment on smart bins
+(TinyML), and federated fine-tuning so raw images never leave the phone.
+
+\section*{Team Contributions}
+\TBD{Member 1: mobile UI and camera. Member 2: on-device inference and offline sync.
+Member 3: cloud API, database and dashboard. Member 4: training pipeline, evaluation and report.
+Match this to your Git history.}
+Source code: \TBD{https://github.com/your-team/your-repo}.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+\end{document}
