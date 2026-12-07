@@ -1,0 +1,16 @@
+{
+  "kind": "mobile",
+  "labels": [
+    "glass",
+    "metal",
+    "organic",
+    "paper",
+    "plastic",
+    "residual"
+  ],
+  "img_size": 224,
+  "backbone": "MobileNetV2 (alpha=0.5)",
+  "input": "RGB float32 in [0,255], bilinear resize to img_size x img_size (no crop)",
+  "created_at": "2026-12-07T14:03:59.954292+00:00",
+  "tf_version": "2.21.0"
+}

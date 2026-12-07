@@ -1,0 +1,16 @@
+{
+  "kind": "server",
+  "labels": [
+    "glass",
+    "metal",
+    "organic",
+    "paper",
+    "plastic",
+    "residual"
+  ],
+  "img_size": 224,
+  "backbone": "efficientnetv2s",
+  "input": "RGB float32 in [0,255], bilinear resize to img_size x img_size (no crop)",
+  "created_at": "2026-12-07T13:43:45.370138+00:00",
+  "tf_version": "2.21.0"
+}
