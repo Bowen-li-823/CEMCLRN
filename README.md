@@ -200,9 +200,6 @@ Unit tests (from `cloud`): `python -m unittest discover -s tests -v` → expect 
 | `LOW_CONF_THRESHOLD` | `0.6` | Below this phone confidence the server model is asked |
 | `ALLOWED_ORIGINS` | `*` | CORS setting |
 
-## Team workflow
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Every member commits their own part from their own GitHub account.
 
 ## Credits
 
