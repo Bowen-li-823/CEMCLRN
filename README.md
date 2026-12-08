@@ -1,221 +1,210 @@
-# ♻️ WasteWise — Automated Waste Detection & Classification
+# ♻️ WasteWise: Automated Waste Detection & Classification
 
-CEMCLRN / MAC-LRN end-of-term project: a **two-tier (Mobile + Cloud) machine learning system**.
+CEMCLRN end-of-term project: a **two-tier (Mobile + Cloud) machine learning system** that tells you
+which bin an item goes in, following RA 9003.
 
-* **Tier 1 · Mobile** — a phone web app (no install) that uses the camera and a lightweight
-  MobileNetV2 model running **on the phone** (TensorFlow.js) to classify waste as
-  *glass, metal, organic, paper, plastic, residual*, and shows the correct bin under RA 9003
-  (Compostable / Recyclable / Residual). Works offline and uploads captures when back online.
-* **Tier 2 · Cloud** — a FastAPI server that **ingests** images + predictions, **stores** them
-  (SQLite + files), shows **trends** on a dashboard, gives a **second opinion** with a bigger
-  EfficientNetV2-S model when the phone is unsure, and **retrains + versions** both models.
-  New mobile models are pushed to phones automatically.
+* **Tier 1 · Mobile.** This is a phone web app, so there is nothing to install. It uses the camera and a small
+  MobileNetV2 model that runs **on the phone** (TensorFlow.js). It sorts waste into six classes:
+  *glass, metal, organic, paper, plastic, residual*. Then it shows the bin:
+  **Compostable / Recyclable / Residual**. It works offline and uploads captures when the phone is back online.
+* **Tier 2 · Cloud.** This is a FastAPI server. It **stores** every capture (SQLite + image files) and shows
+  **trends** on a dashboard. When the phone is less than 60% sure, it gives a **second opinion** with a bigger
+  EfficientNetV2-S model. It also keeps **versions** of both models, so you can update or roll back.
+  New phone models reach the phones automatically.
 
 ![architecture](docs/architecture.png)
+
+## Results (model v1, trained on RealWaste)
+
+| | Phone model (MobileNetV2, width 0.5) | Server model (EfficientNetV2-S) |
+|---|---|---|
+| Test accuracy (712 photos) | **82.0%** | **88.9%** |
+| Macro F1 | 0.816 | 0.882 |
+| Size | **1.5 MB** | 166 MB |
+| Parameters | 0.71 M | 20.3 M |
+
+Confusion matrices and full metrics: `artifacts/mobile/` and `artifacts/server/`.
+The hardest classes are **glass** and **plastic** (clear plastic looks like glass).
 
 ## Repository layout
 
 ```
-mobile/                 Tier 1: phone web app (HTML/JS, TensorFlow.js, service worker, IndexedDB queue)
+mobile/                 Tier 1: phone web app (HTML/JS, TensorFlow.js, service worker, offline queue)
 cloud/app/              Tier 2: FastAPI API, SQLite storage, model registry, server inference, dashboard
 cloud/training/         prepare_dataset.py, train.py, retrain.py, colab_train.ipynb
 cloud/tests/            unit tests
-shared/labels.json      classes + bin mapping (single source of truth)
-scripts/simulate_phone.py   fake phone uploads (demo data / load test)
-docs/                   architecture diagram (Graphviz source + PNG)
-report/                 ACM-format LaTeX report (compile on Overleaf)
-dataset/                RealWaste goes here (NOT committed, see .gitignore)
-data/                   created by the server: database, images, models (NOT committed)
+shared/labels.json      the 6 classes + bin mapping (used by phone, server and training)
+artifacts/mobile/       trained phone model v1 (model.json + .bin) + metrics
+artifacts/server/       server model v1 metrics. model.keras is NOT here (166 MB, see step 2)
+scripts/                simulate_phone.py: fake phone uploads (for testing the dashboard)
+docs/                   architecture diagram
+report/                 ACM report draft (LaTeX)
 ```
+
+Not on GitHub (in `.gitignore`): `data/` (each person's own database, photos and installed models,
+created automatically) and `dataset/` (RealWaste, 650 MB, only needed to run the simulator).
 
 ---
 
-## 0. One-time setup
+## 1. One-time setup (first time on a computer)
 
-**Python:** 3.10 or newer runs the server, the tests and the dataset step.
-TensorFlow (training) needs **Python 3.10–3.12**. On Python 3.13, train in Google Colab (step 4).
+1. **Python 3.10 or newer** from python.org. During install, tick **"Add Python to PATH"**.
+2. **Get the code** (cmd):
+   ```bat
+   cd Desktop
+   git clone https://github.com/Bowen-li-823/CEMCLRN.git waste-classifier
+   ```
+   (or on GitHub: **Code → Download ZIP** and extract it as `waste-classifier`)
+3. **Install the server packages:**
+   ```bat
+   cd waste-classifier\cloud
+   pip install -r requirements.txt
+   ```
+4. **Install the tunnel tool** (so phones can open the app over HTTPS), then close and reopen cmd:
+   ```bat
+   winget install Cloudflare.cloudflared
+   ```
 
-**Install the server packages** (inside the `cloud` folder):
+## 2. Install the trained models (one time)
+
+* **Phone model:** already in the repo (`artifacts/mobile`).
+* **Server model:** download `server_model.zip` from the
+  [Releases page](https://github.com/Bowen-li-823/CEMCLRN/releases) (or the team's Drive link)
+  and extract it into `waste-classifier\artifacts\`. The result should be `artifacts\server\model.keras`.
+
+Then, from the `cloud` folder:
 
 ```bat
-cd C:\Users\User\OneDrive\Desktop\waste-classifier\cloud
-pip install -r requirements.txt
+python -c "from pathlib import Path; from app import settings; from app.db import Database; from app.model_registry import install_model_dir; settings.ensure_dirs(); [print(install_model_dir(Path('../artifacts/'+k), k, Database(settings.DB_PATH), settings.MODELS_DIR)) for k in ('mobile','server')]"
 ```
 
-**Get the dataset: RealWaste** (UCI #908, 4,752 images, 9 classes, CC BY 4.0)
+It prints one line per model, ending in `'active': True`.
+Run it **only once**: running it again adds the same models as v2.
 
-1. Download in your browser (≈ 656 MB, wait until it is fully done):
-   https://archive.ics.uci.edu/static/public/908/realwaste.zip
-2. Extract it into the project's `dataset` folder, so you end up with
-   `waste-classifier\dataset\realwaste-main\RealWaste\Plastic\...` etc.
-   If Windows' *Extract All* says **"Access denied"**, the download is incomplete or blocked:
-   check the size, or right-click the zip → *Properties* → tick **Unblock**, or use
-   `tar -xf realwaste.zip -C <folder>` in cmd.
+> If you skip the server model, the command adds the phone model and then shows an error for the server model.
+> That's fine: the phone app still works, only the server second opinion is missing.
 
-`dataset/` is in `.gitignore`. **Never commit the dataset.**
+## 3. Run it (every time)
 
-> **Always run the commands below from the `cloud` folder.** Running them from the project root gives
-> `Start directory is not importable: 'tests'` or `No module named 'training'`.
+You need **two cmd windows**, and both must stay open.
 
----
-
-## 1. Start the server (Window 1, leave it open)
-
-The server must keep running while you do everything else, so it needs its **own cmd window**:
-
+**Window 1: server**
 ```bat
-cd C:\Users\User\OneDrive\Desktop\waste-classifier\cloud
+cd waste-classifier\cloud
 set ADMIN_TOKEN=mysecret
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
+Wait for `Uvicorn running on http://0.0.0.0:8000`. Don't press Ctrl+C or type in this window,
+because that stops the server.
 
-Wait for `Uvicorn running on http://0.0.0.0:8000`, then **don't press Ctrl+C and don't type in
-this window**. Doing either stops the server. (If `uvicorn` is "not recognized", use
-`python -m uvicorn app.main:app --host 0.0.0.0 --port 8000`.)
-
-On macOS/Linux use `export ADMIN_TOKEN=mysecret`.
-
-## 2. Test the server (Window 2)
-
-Open a **second** cmd window (Win+R → `cmd`):
-
+**Window 2: tunnel**
 ```bat
-cd C:\Users\User\OneDrive\Desktop\waste-classifier\cloud
-
-:: unit tests -> expect "Ran 7 tests ... OK"
-python -m unittest discover -s tests -v
-
-:: build train/val/test splits -> expect "Wrote 4752 images"
-python -m training.prepare_dataset --source "realwaste:C:\Users\User\OneDrive\Desktop\waste-classifier\dataset\realwaste-main" --out ..\data\prepared --overwrite
-
-:: send 100 fake phone uploads -> expect "100 ok, 0 failed"
-python ..\scripts\simulate_phone.py --server http://localhost:8000 --images ..\data\prepared\test --n 100
-```
-
-Expected dataset split (RealWaste's 9 classes mapped to our 6, 70/15/15):
-
-| class | train | val | test |
-|---|---|---|---|
-| glass | 294 | 63 | 63 |
-| metal | 554 | 118 | 118 |
-| organic | 593 | 127 | 127 |
-| paper | 673 | 144 | 144 |
-| plastic | 645 | 138 | 138 |
-| residual | 569 | 122 | 122 |
-
-### Check the web pages
-
-| Page | What to check |
-|---|---|
-| http://localhost:8000/dashboard | KPI cards filled (100 detections, ~85% field accuracy, ~45 ms latency); daily chart, bin doughnut, class chart, recent photos. Run the simulator again with `--n 20`: numbers update within ~10 s without refreshing. |
-| http://localhost:8000/label | Type `mysecret` as admin token → click a class under an image → card fades, dashboard "Human-verified labels" +1. With the token cleared you should get **401** (admin actions are protected). |
-| http://localhost:8000/docs | Try `GET /api/health`, `GET /api/stats`, `POST /api/detections` with any photo. `predicted_label = banana` must give **422**. |
-| http://localhost:8000/app/ | The phone app page loads. It says **"no model"** until step 4 is done. That is expected. |
-
-## 3. Open the app on a phone (Window 3)
-
-Phone cameras only work over **HTTPS**, so expose the laptop with a free Cloudflare tunnel:
-
-```bat
-winget install Cloudflare.cloudflared
 cloudflared tunnel --url http://localhost:8000
 ```
+It prints a box with your link, e.g. `https://tiger-lamp-sunset-river.trycloudflare.com`.
+The words are random and **change every time** you restart it.
 
-It prints `https://<random>.trycloudflare.com`. Keep this window open. On the phone, open
-`https://<random>.trycloudflare.com/app/`. The link **changes every time** you restart cloudflared.
-Without HTTPS you can still use **🖼️ pick a photo**.
+**Open it**
 
-## 4. Train the models (Google Colab, free GPU)
+| Where | Open | What you see |
+|---|---|---|
+| Phone | `https://<your-link>.trycloudflare.com/app/` | Allow the camera. The app downloads the model (1.5 MB), then classifies live |
+| PC | http://localhost:8000/dashboard | Captures, charts, model versions |
+| PC | http://localhost:8000/label | Labeling page (token `mysecret`): click the correct class under each photo |
+| PC | http://localhost:8000/app/ | The phone app on the PC (uses the webcam), good for a quick test |
 
-"No model" on the phone just means nothing has been trained and uploaded yet.
+Stop everything with Ctrl+C in both windows.
 
-1. Keep Window 1 (server) and Window 3 (tunnel) running.
-2. https://colab.research.google.com → **File → Upload notebook** →
-   `cloud\training\colab_train.ipynb`. Then **Runtime → Change runtime type → T4 GPU**.
-3. In the first cell set:
-   ```python
-   REPO_URL = 'https://github.com/<team>/<repo>.git'
-   SERVER_URL = 'https://<random>.trycloudflare.com'   # your tunnel link
-   ADMIN_TOKEN = 'mysecret'
-   USE_FIELD_DATA = False
-   ```
-   Keep `USE_FIELD_DATA = False` while the server only has **simulated** uploads. They are copies of
-   test images, so training on them leaks the test set and inflates accuracy. Set it to `True` once
-   you have real phone photos labeled by people.
-4. Run the cells **one by one**: use *Option A* (git clone) if the repo is on GitHub, or *Option B*
-   (upload `waste-classifier.zip`) if it isn't yet. Skip the other one.
-5. The training cell trains both models and uploads them. For a quick first test, change
-   `--kinds mobile server` to `--kinds mobile` (≈ 5–10 min).
-6. Check: the dashboard **Model registry** shows `mobile v1` (active). On the phone, reload the app or
-   tap ⚙️ → **Check for model update**. The top bar changes to **model v1**.
-7. Copy the printed metrics (accuracy, macro F1, latency, size) and `confusion_matrix.png` into the report.
+## 4. Server second opinion (needs TensorFlow on the server)
 
-**Manual upload instead:** zip the trained folder (the one with `model.json` for mobile, or
-`model.keras` for server) and upload it at `/docs` → `POST /api/models/{kind}` with
-`X-Admin-Token: mysecret`.
+When the phone is less than 60% sure, the server checks the photo with the big model. This only works if
+the server's Python has TensorFlow:
 
-> The dashboard's **Start retraining** button only works on a server that has TensorFlow installed
-> (Python ≤ 3.12 + `pip install -r requirements-ml.txt`). Otherwise it returns an error. Use Colab.
+```bat
+cd waste-classifier\cloud
+pip install tensorflow
+```
 
-## 5. Things to test on the phone (demo rehearsal)
+Check it by starting the server and opening http://localhost:8000/api/health. It should show
+`"server_model_available": true`. If pip cannot find TensorFlow for your Python version, install
+**Python 3.12** and use it for the server:
+
+```bat
+py -3.12 -m venv .venv312
+.venv312\Scripts\activate
+pip install -r requirements.txt tensorflow
+```
+
+Then start the server from that window (step 3, Window 1).
+
+## 5. Retrain the models (Google Colab, free GPU)
+
+1. Open `cloud/training/colab_train.ipynb` in Colab:
+   https://colab.research.google.com/github/Bowen-li-823/CEMCLRN/blob/main/cloud/training/colab_train.ipynb
+2. **Runtime → Change runtime type → T4 GPU.**
+3. First cell: keep `USE_FIELD_DATA = False` to train on RealWaste only. To also use the team's own labeled
+   phone photos, set `USE_FIELD_DATA = True` and set `SERVER_URL` to your tunnel link.
+   The server must be running.
+   **Don't** use the simulated uploads from `simulate_phone.py` for this. They are copies of test photos,
+   so training on them makes the results look better than they are.
+4. **Runtime → Run all** (about 30 minutes). The notebook already includes the fixes for the
+   TensorFlow.js converter.
+5. Section 4 prints accuracy, macro F1 and the confusion matrix. The last cell downloads `artifacts.zip`.
+6. On the laptop, open `artifacts.zip`. Copy the inner `mobile` folder (inside `mobile_<date>`) and the
+   inner `server` folder (inside `server_<date>`) into `artifacts\`, replacing the old ones. Then run the
+   install command from step 2. They are added as **v2** and become active.
+   The phones pick up the new model the next time they open the app.
+
+Colab doesn't upload the models to the server: the server model is too big for the free tunnel.
+
+## 6. Test checklist (demo rehearsal)
 
 | Test | Expected |
 |---|---|
-| Live classification | Label, bin colour and top-3 bars update; top-right shows ms/frame |
-| Capture | Result card; the photo appears on the dashboard within ~10 s |
+| Live classification | Label, bin colour and top-3 bars update as the camera moves |
+| Capture | The photo appears on the dashboard within ~10 s |
 | Correction | Tap another class → dashboard "Human-verified labels" goes up |
-| Low confidence (< 60%) | Card shows "Cloud model says…" (needs the server model + TensorFlow on the server) |
-| Offline | Airplane mode → capture 2 → ⏳ badge = 2 → reconnect → uploaded exactly once |
-| Model update | Upload v2 → ⚙️ *Check for model update* → "Updated to model v2" |
-| Rollback | Dashboard → *Activate* v1 → phone switches back on next check |
+| Offline | Airplane mode → capture 2 → reconnect → each uploaded exactly once |
+| Low confidence (< 60%) | Card shows the server's answer (needs step 4) |
+| Model update | Install a new version → phone shows the new model version |
+| Rollback | Dashboard → *Activate* the older version → phone switches back |
 | No camera | 🖼️ pick a photo still classifies |
 
-## 6. Reset before the real demo
+Unit tests (from `cloud`): `python -m unittest discover -s tests -v` → expect `Ran 7 tests ... OK`.
 
-The simulated uploads are fake. Before the demo: stop the server (Ctrl+C in Window 1), delete
-`data\images` and `data\waste.db*` (keep `data\models` to keep your trained models), then start the
-server again. **Don't report simulated numbers as field results.**
-
----
+**Before the real demo**, clear test captures: stop the server, delete `data\images` and
+`data\waste.db*` (keep `data\models`), and start the server again.
 
 ## Troubleshooting
 
-| Error / symptom | Cause → fix |
+| Problem | Fix |
 |---|---|
-| `Start directory is not importable: 'tests'` / `No module named 'training'` | You are in the project root → `cd cloud` first |
-| `Dataset folder not found: ...` | Path is wrong or the dataset isn't extracted. Point `--source realwaste:<path>` at the folder that contains `RealWaste\` |
-| `No images under ..\data\prepared\test` | Run `prepare_dataset` first |
-| `[WinError 10061] ... actively refused it` | The server isn't running → start it in Window 1 and leave that window alone |
-| Server prints `Shutting down` | Ctrl+C or typing in Window 1 stopped it → restart it |
-| `uvicorn` not recognized | `python -m uvicorn app.main:app --host 0.0.0.0 --port 8000` |
-| `No module named fastapi` | `pip install -r requirements.txt` (inside `cloud`) |
-| `No module named tensorflow` | Normal on Python 3.13 → train in Colab |
-| Phone app says **no model** | Train + upload a model (step 4); check `/api/models/mobile/latest` |
-| Camera won't start | Open the `https://…trycloudflare.com/app/` link, not `http://` |
-| "Cloud model not available" | Server has no TensorFlow or no server model. Fine for the demo; the phone still works |
-| Zip "Access denied" when extracting | Incomplete/blocked download → check size, *Unblock*, or `tar -xf` |
-| Slow / locking issues | The project is inside **OneDrive**, which syncs every image. Pause OneDrive or move the project to e.g. `C:\Projects\` |
+| `No module named 'app'` / `'training'` / `'tests'` | Run the command from the `cloud` folder |
+| `No module named fastapi` | `pip install -r requirements.txt` inside `cloud` |
+| `uvicorn` not recognized | Use `python -m uvicorn app.main:app --host 0.0.0.0 --port 8000` |
+| `[WinError 10061] ... actively refused it` | The server isn't running. Start it in Window 1 and leave it open |
+| Phone app says **no model** | Do step 2 (install the models), then reload the app |
+| Camera won't start | Use the `https://…trycloudflare.com/app/` link, not `http://` |
+| Google opens instead of the app | Paste the link in the **address bar**, with your real tunnel words |
+| Phone can't open the link | Both windows must be running. Copy the new link if you restarted the tunnel |
+| "Cloud model not available" | No TensorFlow or no server model on the server (step 2 / step 4). The phone still works |
+| `ValueError: mobile model folder must contain model.json` | The model zip isn't extracted into `artifacts\mobile` |
+| Everything is slow | The project is inside **OneDrive**, which syncs every photo. Pause OneDrive or move the project to `C:\Projects\` |
 
 ## Configuration (environment variables)
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ADMIN_TOKEN` | `change-me` | Model upload/activate, retrain, export, admin labels. **Change it.** |
-| `DATA_DIR` | `<repo>/data` | Database, images, model registry |
-| `LOW_CONF_THRESHOLD` | `0.6` | Below this phone confidence the cloud model is asked |
-| `ALLOWED_ORIGINS` | `*` | CORS (set to your GitHub Pages origin if hosting the app there) |
-| `SEED_SOURCES` | – | e.g. `realwaste:C:\...\dataset\realwaste-main` for server-side retraining |
-
-## Deploying to the cloud (optional)
-
-`docker build -f cloud/Dockerfile -t wastewise-cloud .` (from the repo root), then run on any VM /
-container platform with a volume mounted at `/data`. Free tiers without persistent disks lose the
-database on restart, so for the live demo a laptop + Cloudflare tunnel is the most reliable setup.
+| `ADMIN_TOKEN` | `change-me` | Needed to upload/activate models, export data and label as admin. **Change it.** |
+| `DATA_DIR` | `<repo>/data` | Database, photos, installed models |
+| `LOW_CONF_THRESHOLD` | `0.6` | Below this phone confidence the server model is asked |
+| `ALLOWED_ORIGINS` | `*` | CORS setting |
 
 ## Team workflow
 
-See [CONTRIBUTING.md](CONTRIBUTING.md): every member commits their own part from their own account.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Every member commits their own part from their own GitHub account.
 
 ## Credits
 
-RealWaste dataset: S. Single, S. Iranmanesh, R. Raad (2023), UCI Machine Learning Repository, CC BY 4.0.
+RealWaste dataset: S. Single, S. Iranmanesh, R. Raad (2023), *Information* 14(12):633,
+UCI Machine Learning Repository #908, CC BY 4.0.
